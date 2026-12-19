@@ -74,8 +74,8 @@ export function TeamForm({ t, team, onClose, onSave }) {
         <Field label="Team name">
           <input value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Royal Strikers" autoFocus maxLength={40} />
         </Field>
-        <Field label="Tag" hint="2–4 letters shown on scorecards">
-          <input className="mono" value={tag} onChange={(e) => setTag(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ''))} placeholder="RST" maxLength={4} />
+        <Field label="Tag" hint="Up to 15 characters, shown on scorecards">
+          <input className="mono" value={tag} onChange={(e) => setTag(e.target.value.toUpperCase().replace(/[^A-Z0-9 ]/g, ''))} placeholder="RST" maxLength={15} />
         </Field>
         {err && <div className="error">{err}</div>}
         <button className="btn block" type="submit">{team ? 'Save' : 'Add team'}</button>

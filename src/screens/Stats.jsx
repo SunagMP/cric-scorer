@@ -15,7 +15,7 @@ const FILTERS = [
     pick: (s) => s.bBalls > 0,
     sort: (a, b) => b.wkts - a.wkts || (a.econ ?? 99) - (b.econ ?? 99),
     value: (s) => s.wkts,
-    sub: (s) => `${fmtOvers(s.bBalls)} ov · ${s.bRuns} runs · Econ ${s.econ?.toFixed(2) ?? '-'}`,
+    sub: (s) => `${s.played} mat · ${fmtOvers(s.bBalls)} ov · ${s.bRuns} runs · Econ ${s.econ?.toFixed(2) ?? '-'}`,
   },
   {
     k: 'sixes', label: "Most 6's", unit: '6s',
@@ -25,11 +25,18 @@ const FILTERS = [
     sub: (s) => `${s.runs} runs · ${s.fours} fours`,
   },
   {
+    k: 'fours', label: "Most 4's", unit: '4s',
+    pick: (s) => s.fours > 0,
+    sort: (a, b) => b.fours - a.fours || b.runs - a.runs,
+    value: (s) => s.fours,
+    sub: (s) => `${s.runs} runs · ${s.sixes} sixes`,
+  },
+  {
     k: 'dots', label: 'Most dots', unit: 'Dots',
     pick: (s) => s.bBalls > 0,
     sort: (a, b) => b.dots - a.dots || (a.econ ?? 99) - (b.econ ?? 99),
     value: (s) => s.dots,
-    sub: (s) => `${fmtOvers(s.bBalls)} ov · ${s.bBalls ? Math.round((s.dots * 100) / s.bBalls) : 0}% dot balls`,
+    sub: (s) => `${s.played} mat · ${fmtOvers(s.bBalls)} ov · ${s.bBalls ? Math.round((s.dots * 100) / s.bBalls) : 0}% dot balls`,
   },
   {
     k: 'avg', label: 'Best batting avg', unit: 'Avg',
