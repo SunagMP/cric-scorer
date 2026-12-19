@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import {
-  DEFAULT_REPO, connect, disconnect, fetchBackup, getGithub, pushBackup, setAutoPush, subscribeGithub,
+  DEFAULT_REPO, connect, disconnect, fetchBackup, getGithub, setAutoPush, setLive, subscribeGithub,
 } from '../github.js';
 import { useStore } from '../store.jsx';
 import { Field, toast } from '../ui.jsx';
@@ -31,7 +31,7 @@ export async function pullFromGithub(mergeTournaments, data) {
 }
 
 export default function GithubCard() {
-  const { data, mergeTournaments } = useStore();
+  const { data, mergeTournaments, pushShared } = useStore();
   const g = useGithub();
   const [editing, setEditing] = useState(!g.configured);
   const [repoUrl, setRepoUrl] = useState(g.owner ? `https://github.com/${g.owner}/${g.repo}` : DEFAULT_REPO);
@@ -58,9 +58,10 @@ export default function GithubCard() {
   };
 
   const pushNow = async () => {
-    const r = await pushBackup(data, 'Manual backup from Crick Tracker');
+    const r = await pushShared('Manual backup from Crick Tracker');
     if (r.ok) toast('Backed up to GitHub');
     else if (r.error) toast(r.error);
+    else if (r.skipped === 'unchanged') toast('Already up to date on GitHub');
     else if (r.skipped === 'no data') toast('Nothing to back up yet');
   };
 
@@ -72,8 +73,10 @@ export default function GithubCard() {
         {g.configured && g.lastError && <span className="pill warn">Needs attention</span>}
       </div>
       <p className="muted small">
-        When a match finishes, the full backup is committed to a GitHub repo as <code>{g.path || 'crick-tracker-backup.json'}</code>.
-        The access token stays only in this browser and is never written into the repo or any backup file.
+        Tournaments are shared with every phone through a GitHub repo (<code>{g.path || 'crick-tracker-backup.json'}</code>).
+        Everyone reads it automatically. Organizers push changes. After you save the token, sign out and back in as organizer
+        with the passkey once per tournament: the token is then stored in that tournament, locked with the passkey, so other
+        phones unlock it by entering the passkey.
       </p>
 
       {editing ? (
@@ -115,6 +118,10 @@ export default function GithubCard() {
           <label className="check-row">
             <input type="checkbox" checked={g.autoPush} onChange={(e) => setAutoPush(e.target.checked)} />
             <span>Push automatically when a match finishes</span>
+          </label>
+          <label className="check-row">
+            <input type="checkbox" checked={g.live} onChange={(e) => setLive(e.target.checked)} />
+            <span>Also push live while scoring (every ~20 s) so other phones follow along</span>
           </label>
           <div className="row gap wrap">
             <button className="btn small" onClick={pushNow} disabled={g.busy}>{g.busy ? 'Pushing…' : 'Push now'}</button>

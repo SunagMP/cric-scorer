@@ -11,7 +11,7 @@ const API = 'https://api.github.com';
 
 const DEFAULTS = {
   owner: '', repo: '', branch: '', path: 'crick-tracker-backup.json', token: '',
-  autoPush: true, defaultBranch: '', isPrivate: null,
+  autoPush: true, live: true, defaultBranch: '', isPrivate: null, seenIds: [],
   lastPush: null, lastCommitUrl: '', lastError: '', pending: false,
 };
 
@@ -100,6 +100,20 @@ export async function connect({ repoUrl, token, path, branch }) {
 export function setAutoPush(on) {
   save({ autoPush: !!on });
 }
+export function markSynced() {
+  save({ pending: false, lastError: '' });
+}
+export function setLive(on) {
+  save({ live: !!on });
+}
+export function setSeenIds(ids) {
+  save({ seenIds: [...new Set(ids)] });
+}
+
+/** Saves a token for the default repo (used when an organizer signs in with the passkey on a new phone). */
+export async function adoptToken(token) {
+  return connect({ repoUrl: cfg.owner ? `${cfg.owner}/${cfg.repo}` : DEFAULT_REPO, token, path: cfg.path, branch: cfg.branch });
+}
 
 export function disconnect() {
   save({ token: '', pending: false, lastError: '' });
@@ -161,6 +175,57 @@ export async function pushBackup(data, message) {
     }
   }
 }
+
+/**
+ * Latest data from the repo for automatic syncing. Public repos need no token: the raw file is read
+ * with a cache-busting query so changes show up within seconds. Returns null if no backup exists yet.
+ */
+export async function pullRemote() {
+  const r = parseRepo(cfg.owner ? `${cfg.owner}/${cfg.repo}` : DEFAULT_REPO);
+  const path = (cfg.path || DEFAULTS.path).replace(/^\/+/, '');
+  let res;
+  if (cfg.token) {
+    res = await gh(`${contentsUrl({ ...r, path })}${cfg.branch ? `?ref=${enc(cfg.branch)}` : ''}`, {
+      token: cfg.token,
+      headers: { Accept: 'application/vnd.github.raw+json' },
+      cache: 'no-store',
+    });
+  } else {
+    const ref = cfg.branch || 'HEAD';
+    res = await fetch(`https://raw.githubusercontent.com/${enc(r.owner)}/${enc(r.repo)}/${ref}/${path.split('/').map(enc).join('/')}?t=${Date.now()}`, { cache: 'no-store' });
+  }
+  if (res.status === 404) return null;
+  if (!res.ok) throw new Error(await errorText(res));
+  const parsed = parseBackup(await res.text());
+  if (!parsed) throw new Error('The file in the repo is not a Crick Tracker backup.');
+  return parsed;
+}
+
+/**
+ * Merges remote tournaments into local ones: new ones are added, and for tournaments on both sides the
+ * more recently updated version wins. A tournament this device has already seen on GitHub but no longer
+ * has locally was deleted here on purpose, so it is not brought back.
+ */
+export function mergeRemote(local, remote) {
+  const seen = new Set(cfg.seenIds);
+  const byId = new Map(local.tournaments.map((t) => [t.id, t]));
+  let changed = false;
+  for (const rt of remote.tournaments) {
+    const lt = byId.get(rt.id);
+    if (!lt) {
+      if (seen.has(rt.id)) continue;
+      byId.set(rt.id, rt);
+      changed = true;
+    } else if ((rt.updatedAt || 0) > (lt.updatedAt || 0)) {
+      byId.set(rt.id, rt);
+      changed = true;
+    }
+  }
+  return { data: { tournaments: [...byId.values()] }, changed };
+}
+
+export const tournamentsSig = (tournaments) =>
+  JSON.stringify([...tournaments].sort((a, b) => (a.id < b.id ? -1 : 1)));
 
 /** Reads the backup from the repo. Works without a token for public repos. */
 export async function fetchBackup(repoUrl, path) {

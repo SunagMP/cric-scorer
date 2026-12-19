@@ -46,14 +46,22 @@ Home → **Data & backup** shows the status of each layer:
 5. **Download backup / Restore from file** – one `.json` with all tournaments; works on any browser or phone.
    Home reminds you when there has been no backup for 3 days.
 
-## GitHub backup
+## Sharing tournaments across phones (via the GitHub repo)
 
-Data & backup → **GitHub backup**. Enter the repo (defaults to `DEFAULT_REPO` in `src/github.js`) and a
-fine-grained personal access token limited to that repo with **Contents: Read and write**.
-Whenever a match finishes (or is abandoned) the full backup is committed to `crick-tracker-backup.json`, with the result as the
-commit message. Failed pushes (e.g. offline) are retried on the next start or when the connection returns. **Push now** and
-**Load from GitHub** are available too. Anyone can tap **Get latest from GitHub** on the home screen to load the newest data
-from a public repo without a token. The token is stored only in that browser's localStorage, never in the repo or backup files.
+The GitHub repo is the shared store, so every phone sees the same tournaments without a server.
+
+- **Everyone (no setup, no token):** the app reads the repo on open, when it returns to the foreground, and every 20 s.
+  Tournaments, scorecards and live scores appear on all phones. Pick **As Player** to watch.
+- **Organizers:** an organizer device with a GitHub token pushes changes: right when a match concludes (commit message = the result)
+  and, while scoring, at most every ~20 s so others can follow live. Before each push it pulls first and merges
+  (the more recently updated version of each tournament wins), so tournaments are not overwritten.
+- **Passkey on any phone:** the token is stored inside the tournament, encrypted with the passkey (PBKDF2 + AES-GCM). Signing in as organizer
+  with the passkey on another phone unlocks it, so that phone can push too. Set-up, once: Data & backup → GitHub backup → paste a fine-grained
+  token (only this repo, **Contents: Read and write**) → sign out and back in as organizer with the passkey for each tournament.
+  Changing the passkey re-locks the token. The encryption needs `https://` (or localhost); on plain `http://` LAN addresses the browser disables it.
+- **Limits:** use one scorer per match at a time (last write wins). A deleted tournament can reappear from a phone that still has it.
+  The repo is public, so a weak passkey could be guessed offline: use a long one, and a token limited to the backup repo.
+- The token itself stays in that browser's localStorage and in the tournament only in encrypted form.
 
 ## Sharing data between devices
 

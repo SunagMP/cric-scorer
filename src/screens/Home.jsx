@@ -1,14 +1,16 @@
 import { useRef, useState } from 'react';
 import { genPasskey, hashPass, matchInfo, uid } from '../cricket.js';
+import { getGithub } from '../github.js';
+import { canShare, sealToken } from '../secret.js';
 import { fileSupported, lastDownloadAt, parseBackup, requestPersist } from '../persist.js';
 import { reconnectAndSync, timeAgo, useFileState } from './DataBackup.jsx';
-import { pullFromGithub, useGithub } from './GithubCard.jsx';
+import { useGithub } from './GithubCard.jsx';
 import { go } from '../router.js';
-import { setRole, useStore } from '../store.jsx';
+import { getRole, setRole, useStore } from '../store.jsx';
 import { copyText, Empty, Field, Header, Sheet, toast } from '../ui.jsx';
 
 export default function Home() {
-  const { data, savedAt, createTournament, mergeTournaments, replaceAll } = useStore();
+  const { data, savedAt, sync, pull, createTournament, mergeTournaments, replaceAll } = useStore();
   const file = useFileState();
   const gh = useGithub();
   const [creating, setCreating] = useState(false);
@@ -36,7 +38,8 @@ export default function Home() {
 
   const dl = lastDownloadAt();
   const fileOn = file.linked && file.permission === 'granted';
-  const needsBackup = list.length > 0 && !fileOn && !gh.configured && (!dl || Date.now() - dl > 3 * 86400000);
+  const isOrganizerHere = list.some((t) => getRole(t) === 'organizer');
+  const needsBackup = isOrganizerHere && !fileOn && !gh.configured && (!dl || Date.now() - dl > 3 * 86400000);
 
   return (
     <>
@@ -50,7 +53,9 @@ export default function Home() {
           <div className="row gap wrap">
             <button className="btn light" onClick={() => setCreating(true)}>+ Create tournament</button>
             <button className="btn ghost-light" onClick={() => fileRef.current?.click()}>Import file</button>
-            <button className="btn ghost-light" onClick={() => pullFromGithub(mergeTournaments, data)}>Get latest from GitHub</button>
+            <button className="btn ghost-light" disabled={sync.busy} onClick={async () => toast((await pull()) ? 'Up to date' : 'Could not reach GitHub')}>
+              {sync.busy ? 'Syncing…' : '⟳ Sync now'}
+            </button>
             <input ref={fileRef} type="file" accept=".json,application/json" hidden onChange={onImport} />
           </div>
         </div>
@@ -70,12 +75,17 @@ export default function Home() {
           </button>
         )}
 
+        <div className="sync-line">
+          <span className={`dot ${sync.error ? 'bad' : sync.last ? 'ok' : ''}`} />
+          {sync.error ? sync.error : sync.last ? `Shared data checked ${timeAgo(sync.last)}` : 'Checking for shared tournaments…'}
+        </div>
+
         <h2 className="section-title">Select a tournament</h2>
         {list.length === 0 ? (
           <Empty
             icon="🏆"
             title="No tournaments yet"
-            text="Create one, or import a tournament file shared by an organizer."
+            text={sync.last ? 'Create one, or ask the organizer to start one. New tournaments appear here automatically.' : 'Looking for tournaments shared by organizers…'}
           />
         ) : (
           <div className="list">
@@ -150,17 +160,20 @@ function CreateTournament({ onClose, onCreate }) {
   const [passkey, setPasskey] = useState(genPasskey);
   const [err, setErr] = useState('');
 
-  const submit = (e) => {
+  const submit = async (e) => {
     e.preventDefault();
     if (!name.trim()) return setErr('Enter a tournament name');
     if (passkey.trim().length < 4) return setErr('Passkey must be at least 4 characters');
     const now = Date.now();
+    const tok = getGithub().token;
+    const orgSecret = tok && canShare() ? await sealToken(tok, passkey) : null;
     onCreate(
       {
         id: uid(),
         name: name.trim(),
         location: location.trim(),
         passHash: hashPass(passkey),
+        orgSecret,
         createdAt: now,
         updatedAt: now,
         teams: [],

@@ -1,7 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from './ui.jsx';
 import { getTeam, matchInfo } from './cricket.js';
-import { getGithub, pushBackup } from './github.js';
+import { getGithub, markSynced, mergeRemote, pullRemote, pushBackup, setSeenIds, tournamentsSig } from './github.js';
 import {
   LS_KEY, getFileState, initFile, newest, persistAll, readIdb, readLinkedFile, readLocal, snapshotNow,
 } from './persist.js';
@@ -74,39 +74,121 @@ export function StoreProvider({ children }) {
     });
   }, [data, ready]);
 
-  // GitHub backup: when a match concludes, commit the updated data to the repo.
+  /* ---------- sharing through the GitHub repo ---------- */
   const concludedRef = useRef(null);
   const latestData = useRef(data);
   latestData.current = data;
+  const [sync, setSync] = useState({ busy: false, last: null, error: '' });
+  const pullBusy = useRef(false);
+
+  /** Merges remote data into local state. Returns the resulting data. */
+  const applyRemote = useCallback((remote) => {
+    const res = mergeRemote(latestData.current, remote);
+    setSeenIds(remote.tournaments.map((t) => t.id));
+    if (res.changed) {
+      concludedRef.current = null; // matches that finished elsewhere must not trigger a push from here
+      latestData.current = res.data;
+      setData(res.data);
+    }
+    return res.data;
+  }, []);
+
+  /** Downloads the shared data and merges it in. Works for everyone, no token needed. */
+  const pull = useCallback(async () => {
+    if (pullBusy.current) return false;
+    pullBusy.current = true;
+    setSync((x) => ({ ...x, busy: true }));
+    try {
+      const remote = await pullRemote();
+      if (remote) applyRemote(remote);
+      setSync({ busy: false, last: Date.now(), error: '' });
+      return true;
+    } catch (e) {
+      setSync((x) => ({ busy: false, last: x.last, error: e instanceof TypeError ? 'Offline – showing saved data' : e.message }));
+      return false;
+    } finally {
+      pullBusy.current = false;
+    }
+  }, [applyRemote]);
+
+  /** Pulls what others changed, then pushes this device's data (skipped if nothing differs). */
+  const pushShared = useCallback(
+    async (message) => {
+      if (!getGithub().configured) return { skipped: 'not configured' };
+      let remote = null;
+      try {
+        remote = await pullRemote();
+      } catch {
+        /* push anyway; the next pull will reconcile */
+      }
+      const merged = remote ? applyRemote(remote) : latestData.current;
+      if (remote && tournamentsSig(remote.tournaments) === tournamentsSig(merged.tournaments)) {
+        const gh = getGithub();
+        if (gh.pending) markSynced(); // nothing differs, so whatever was waiting has been delivered
+        return { skipped: 'unchanged' };
+      }
+      const r = await pushBackup(merged, message);
+      if (r.ok) setSeenIds(merged.tournaments.map((t) => t.id));
+      return r;
+    },
+    [applyRemote],
+  );
+
+  // On open, when the app comes back to the foreground, when online, and every 20 s: fetch shared data.
+  useEffect(() => {
+    if (!ready) return undefined;
+    pull();
+    const tick = () => document.visibilityState === 'visible' && pull();
+    const id = setInterval(tick, 20000);
+    document.addEventListener('visibilitychange', tick);
+    window.addEventListener('online', tick);
+    return () => {
+      clearInterval(id);
+      document.removeEventListener('visibilitychange', tick);
+      window.removeEventListener('online', tick);
+    };
+  }, [ready, pull]);
+
+  // When a match concludes, push right away with the result as the commit message.
   useEffect(() => {
     if (!ready) return;
     const now = concludedMatches(data);
     const before = concludedRef.current;
     concludedRef.current = now;
-    if (!before) return; // first run after loading: just record the baseline
+    if (!before) return; // first run after loading or after a remote update: just record the baseline
     const fresh = [...now.keys()].filter((k) => !before.has(k));
     const gh = getGithub();
     if (!fresh.length || !gh.configured || !gh.autoPush) return;
     const message = fresh.length === 1 ? now.get(fresh[0]) : `${fresh.length} matches concluded`;
-    pushBackup(data, message).then((r) => {
-      if (r.ok) toast('Match result backed up to GitHub');
+    pushShared(message).then((r) => {
+      if (r.ok) toast('Match result shared via GitHub');
       else if (r.error) toast(`GitHub backup failed: ${r.error}`);
     });
-  }, [data, ready]);
+  }, [data, ready, pushShared]);
 
-  // Retry a GitHub backup that failed earlier (e.g. no internet) on startup and when back online.
+  // Live updates: while data is changing (e.g. scoring), push at most once every 20 s so viewers follow along.
+  const liveTimer = useRef(null);
+  useEffect(() => {
+    if (!ready || liveTimer.current) return;
+    const gh = getGithub();
+    if (!gh.configured || !gh.autoPush || !gh.live) return;
+    liveTimer.current = setTimeout(() => {
+      liveTimer.current = null;
+      pushShared('Live update');
+    }, 20000);
+  }, [data, ready, pushShared]);
+
+  // Retry a push that failed earlier (e.g. no internet) on startup and when back online.
   useEffect(() => {
     if (!ready) return undefined;
     const retry = () => {
       const gh = getGithub();
-      if (gh.configured && gh.pending && !gh.busy) {
-        pushBackup(latestData.current, 'Retry: update Crick Tracker backup').then((r) => r.ok && toast('Pending backup pushed to GitHub'));
-      }
+      if (gh.configured && gh.pending && !gh.busy) pushShared('Retry: update Crick Tracker backup');
     };
     retry();
     window.addEventListener('online', retry);
     return () => window.removeEventListener('online', retry);
-  }, [ready]);
+  }, [ready, pushShared]);
 
   // Keep several open tabs of the app in sync.
   useEffect(() => {
@@ -171,10 +253,10 @@ export function StoreProvider({ children }) {
 
   const value = useMemo(
     () => ({
-      data, ready, savedAt,
+      data, ready, savedAt, sync, pull, pushShared,
       createTournament, updateTournament, deleteTournament, importTournament, mergeTournaments, replaceAll,
     }),
-    [data, ready, savedAt, createTournament, updateTournament, deleteTournament, importTournament, mergeTournaments, replaceAll],
+    [data, ready, savedAt, sync, pull, pushShared, createTournament, updateTournament, deleteTournament, importTournament, mergeTournaments, replaceAll],
   );
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

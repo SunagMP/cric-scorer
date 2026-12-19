@@ -13,6 +13,7 @@ import TeamDetail from './screens/TeamDetail.jsx';
 import PointsTable from './screens/PointsTable.jsx';
 import Stats from './screens/Stats.jsx';
 import DataBackup from './screens/DataBackup.jsx';
+import { useGithub } from './screens/GithubCard.jsx';
 
 export default function App() {
   const route = useRoute();
@@ -37,6 +38,7 @@ function TournamentShell({ id, rest }) {
   const { deleteTournament, ready } = useStore();
   const [, force] = useState(0);
   const [menu, setMenu] = useState(false);
+  const gh = useGithub();
 
   if (!t && !ready) return null; // still loading saved data
   if (!t) {
@@ -58,7 +60,7 @@ function TournamentShell({ id, rest }) {
     force((x) => x + 1);
   };
 
-  if (!role) return <RoleSelect t={t} onRole={changeRole} />;
+  if (!role) return <RoleSelect t={t} onRole={changeRole} update={update} />;
 
   const isOrg = role === 'organizer';
   const base = `/t/${t.id}`;
@@ -96,6 +98,12 @@ function TournamentShell({ id, rest }) {
           onBack={() => go('/')}
           right={<MenuButton onClick={() => setMenu(true)} />}
         />
+        {isOrg && !gh.configured && (
+          <button className="banner sync-banner" onClick={() => go('/data')}>
+            <b>Your changes are only on this phone</b>
+            <span>GitHub access isn't set up here, so other phones won't see updates. Tap to set it up.</span>
+          </button>
+        )}
         <Screen {...props} />
         <TournamentMenu
           open={menu}

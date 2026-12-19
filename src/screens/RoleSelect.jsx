@@ -1,17 +1,38 @@
 import { useState } from 'react';
 import { hashPass } from '../cricket.js';
+import { adoptToken, getGithub } from '../github.js';
+import { canShare, openToken, sealToken } from '../secret.js';
 import { go } from '../router.js';
 import { Header } from '../ui.jsx';
 
-export default function RoleSelect({ t, onRole }) {
+/** After a successful passkey login: unlock the shared GitHub token, or share this device's token. */
+async function syncAccess(t, passkey, update) {
+  if (!canShare()) return;
+  try {
+    const gh = getGithub();
+    if (t.orgSecret && !gh.token) {
+      const token = await openToken(t.orgSecret, passkey);
+      if (token) await adoptToken(token);
+    } else if (gh.token && !t.orgSecret) {
+      const secret = await sealToken(gh.token, passkey);
+      if (secret) update((tt) => { tt.orgSecret = secret; });
+    }
+  } catch {
+    /* sign-in still works; syncing can be set up later in Data & backup */
+  }
+}
+
+export default function RoleSelect({ t, onRole, update }) {
   const [mode, setMode] = useState(null);
   const [key, setKey] = useState('');
   const [err, setErr] = useState('');
 
-  const verify = (e) => {
+  const verify = async (e) => {
     e.preventDefault();
-    if (hashPass(key) === t.passHash) onRole('organizer');
-    else setErr('Wrong passkey. Ask the tournament creator for it.');
+    if (hashPass(key) === t.passHash) {
+      await syncAccess(t, key, update);
+      onRole('organizer');
+    } else setErr('Wrong passkey. Ask the tournament creator for it.');
   };
 
   return (
