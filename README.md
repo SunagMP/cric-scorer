@@ -1,3 +1,4 @@
+<<<<<<< HEAD
 # Crick Tracker
 
 A mobile-first React app for running a local cricket tournament: teams, players, matches,
@@ -59,3 +60,7 @@ from a public repo without a token. The token is stored only in that browser's l
 
 Each device keeps its own copy. Share the backup file (or a single tournament via ⋮ → **Export data**) and use
 **Import file** on the home screen. The passkey is stored only as a hash, so importing does not grant organizer access.
+=======
+# cric-scorer
+Mobile-first cricket score tracker for local tournaments, built with React. Organizers (passkey-protected) manage teams, players and matches, and score every ball. Players view scorecards, points table and stats read-only. No backend or database: data stays in the browser, with file, snapshot and GitHub JSON backups.
+>>>>>>> 75ecc6626270d6106c88dab5fbed0efcd7e6b520
