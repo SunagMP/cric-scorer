@@ -46,22 +46,28 @@ Home → **Data & backup** shows the status of each layer:
 5. **Download backup / Restore from file** – one `.json` with all tournaments; works on any browser or phone.
    Home reminds you when there has been no backup for 3 days.
 
-## Sharing tournaments across phones (via the GitHub repo)
+## Shared tournaments (Vercel function + storage)
 
-The GitHub repo is the shared store, so every phone sees the same tournaments without a server.
+All tournaments are stored on the server so every phone sees the same data. `api/data.js` is a small Vercel serverless
+function; it keeps each tournament in a free Upstash Redis database that Vercel hosts for you. There is no token to renew.
 
-- **Everyone (no setup, no token):** the app reads the repo on open, when it returns to the foreground, and every 20 s.
-  Tournaments, scorecards and live scores appear on all phones. Pick **As Player** to watch.
-- **Organizers:** an organizer device with a GitHub token pushes changes: right when a match concludes (commit message = the result)
-  and, while scoring, at most every ~20 s so others can follow live. Before each push it pulls first and merges
-  (the more recently updated version of each tournament wins), so tournaments are not overwritten.
-- **Passkey on any phone:** the token is stored inside the tournament, encrypted with the passkey (PBKDF2 + AES-GCM). Signing in as organizer
-  with the passkey on another phone unlocks it, so that phone can push too. Set-up, once: Data & backup → GitHub backup → paste a fine-grained
-  token (only this repo, **Contents: Read and write**) → sign out and back in as organizer with the passkey for each tournament.
-  Changing the passkey re-locks the token. The encryption needs `https://` (or localhost); on plain `http://` LAN addresses the browser disables it.
-- **Limits:** use one scorer per match at a time (last write wins). A deleted tournament can reappear from a phone that still has it.
-  The repo is public, so a weak passkey could be guessed offline: use a long one, and a token limited to the backup repo.
-- The token itself stays in that browser's localStorage and in the tournament only in encrypted form.
+**One-time setup on Vercel**
+1. Deploy this repo on Vercel (Framework: Vite; build `npm run build`; output `dist`; these are detected automatically).
+2. In the project: **Storage → Create Database → Upstash Redis** (free plan) → **Connect to project**. This adds the
+   `UPSTASH_REDIS_REST_URL` / `UPSTASH_REDIS_REST_TOKEN` (or `KV_REST_API_*`) environment variables.
+3. **Redeploy** so the function picks them up. Open the site: Home shows "Synced just now".
+
+**How it behaves**
+- **Everyone** (no sign-in): the app fetches the data on open, when you return to the app, and every 15 s. Pick **As Player** to watch live.
+- **Organizers**: signing in with the passkey proves it to the server; changes are saved to the server ~1 s after each ball/edit.
+  The server checks the passkey on every write, and never sends passkey hashes to other phones.
+- **Offline**: changes are kept on the phone and sent automatically when the connection returns.
+- **Conflicts**: each tournament is saved on its own. If two organizers edit the same tournament, the later save wins
+  (use one scorer per match). A deleted tournament is removed from all phones.
+- **Existing phones**: tournaments created before this version are uploaded the first time an organizer phone opens the new app.
+  If two phones each created "the same" tournament, they are two separate tournaments: delete the one you don't want.
+- **Local development**: `npm run dev` serves the same API and stores data in `.data/crick.json` (git-ignored).
+- Passkeys are still short; the server adds a delay after wrong guesses but has no hard lockout. Use a longer passkey for public events.
 
 ## Sharing data between devices
 

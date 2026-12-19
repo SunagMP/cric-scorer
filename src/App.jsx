@@ -13,7 +13,6 @@ import TeamDetail from './screens/TeamDetail.jsx';
 import PointsTable from './screens/PointsTable.jsx';
 import Stats from './screens/Stats.jsx';
 import DataBackup from './screens/DataBackup.jsx';
-import { useGithub } from './screens/GithubCard.jsx';
 
 export default function App() {
   const route = useRoute();
@@ -35,10 +34,9 @@ const TABS = ['matches', 'teams', 'table', 'stats'];
 
 function TournamentShell({ id, rest }) {
   const [t, update] = useTournament(id);
-  const { deleteTournament, ready } = useStore();
+  const { deleteTournament, ready, sync } = useStore();
   const [, force] = useState(0);
   const [menu, setMenu] = useState(false);
-  const gh = useGithub();
 
   if (!t && !ready) return null; // still loading saved data
   if (!t) {
@@ -55,12 +53,12 @@ function TournamentShell({ id, rest }) {
   }
 
   const role = getRole(t);
-  const changeRole = (r) => {
-    setRole(t, r);
+  const changeRole = (r, hash) => {
+    setRole(hash ? { ...t, passHash: hash } : t, r);
     force((x) => x + 1);
   };
 
-  if (!role) return <RoleSelect t={t} onRole={changeRole} update={update} />;
+  if (!role) return <RoleSelect t={t} onRole={changeRole} />;
 
   const isOrg = role === 'organizer';
   const base = `/t/${t.id}`;
@@ -98,11 +96,13 @@ function TournamentShell({ id, rest }) {
           onBack={() => go('/')}
           right={<MenuButton onClick={() => setMenu(true)} />}
         />
-        {isOrg && !gh.configured && (
-          <button className="banner sync-banner" onClick={() => go('/data')}>
-            <b>Your changes are only on this phone</b>
-            <span>GitHub access isn't set up here, so other phones won't see updates. Tap to set it up.</span>
-          </button>
+        {isOrg && sync.error && (
+          <div className="banner sync-banner">
+            <b>{sync.error}</b>
+            <span>
+              {sync.pending ? `${sync.pending} change${sync.pending === 1 ? '' : 's'} saved on this phone, waiting to be shared.` : 'Your latest changes are saved on this phone.'}
+            </span>
+          </div>
         )}
         <Screen {...props} />
         <TournamentMenu

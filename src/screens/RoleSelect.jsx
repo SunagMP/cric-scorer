@@ -1,38 +1,41 @@
 import { useState } from 'react';
+import { verifyKey } from '../api.js';
 import { hashPass } from '../cricket.js';
-import { adoptToken, getGithub } from '../github.js';
-import { canShare, openToken, sealToken } from '../secret.js';
 import { go } from '../router.js';
+import { useStore } from '../store.jsx';
 import { Header } from '../ui.jsx';
 
-/** After a successful passkey login: unlock the shared GitHub token, or share this device's token. */
-async function syncAccess(t, passkey, update) {
-  if (!canShare()) return;
-  try {
-    const gh = getGithub();
-    if (t.orgSecret && !gh.token) {
-      const token = await openToken(t.orgSecret, passkey);
-      if (token) await adoptToken(token);
-    } else if (gh.token && !t.orgSecret) {
-      const secret = await sealToken(gh.token, passkey);
-      if (secret) update((tt) => { tt.orgSecret = secret; });
-    }
-  } catch {
-    /* sign-in still works; syncing can be set up later in Data & backup */
-  }
-}
-
-export default function RoleSelect({ t, onRole, update }) {
+export default function RoleSelect({ t, onRole }) {
+  const { patchLocal } = useStore();
   const [mode, setMode] = useState(null);
   const [key, setKey] = useState('');
   const [err, setErr] = useState('');
+  const [busy, setBusy] = useState(false);
 
   const verify = async (e) => {
     e.preventDefault();
-    if (hashPass(key) === t.passHash) {
-      await syncAccess(t, key, update);
-      onRole('organizer');
-    } else setErr('Wrong passkey. Ask the tournament creator for it.');
+    const hash = hashPass(key);
+    setBusy(true);
+    setErr('');
+    try {
+      let ok;
+      try {
+        const r = await verifyKey(t.id, hash); // the server holds the real passkey hash
+        if (r === 'missing') ok = t.passHash === hash; // not shared yet: only the device that created it can check
+        else ok = r === 'ok';
+      } catch (ex) {
+        if (!(ex instanceof TypeError)) throw ex;
+        ok = t.passHash ? t.passHash === hash : null; // offline: only a device that knows the hash can check
+        if (ok === null) return setErr('You are offline. Connect to the internet to sign in as organizer.');
+      }
+      if (!ok) return setErr('Wrong passkey. Ask the tournament creator for it.');
+      patchLocal(t.id, (x) => ({ ...x, passHash: hash })); // this device now holds the key and can save changes
+      onRole('organizer', hash);
+    } catch (ex) {
+      setErr(ex.message);
+    } finally {
+      setBusy(false);
+    }
   };
 
   return (
@@ -72,7 +75,7 @@ export default function RoleSelect({ t, onRole, update }) {
               autoComplete="off"
             />
             {err && <div className="error">{err}</div>}
-            <button className="btn block" type="submit" disabled={!key.trim()}>Continue as organizer</button>
+            <button className="btn block" type="submit" disabled={!key.trim() || busy}>{busy ? 'Checking…' : 'Continue as organizer'}</button>
           </form>
         )}
       </main>

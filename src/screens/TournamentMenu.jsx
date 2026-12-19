@@ -1,8 +1,7 @@
 import { useState } from 'react';
 import { genPasskey, hashPass } from '../cricket.js';
-import { getGithub } from '../github.js';
+import { saveTournament } from '../api.js';
 import { go } from '../router.js';
-import { canShare, sealToken } from '../secret.js';
 import { setRole } from '../store.jsx';
 import { copyText, Field, Sheet, toast } from '../ui.jsx';
 
@@ -86,10 +85,16 @@ function EditTournament({ t, onClose, onSave }) {
     if (newKey && newKey.trim().length < 4) return setErr('Passkey must be at least 4 characters');
     const patch = { name: name.trim(), location: location.trim() };
     if (newKey.trim()) {
-      patch.passHash = hashPass(newKey);
-      // the shared GitHub token is locked with the passkey, so lock it again with the new one
-      const tok = getGithub().token;
-      patch.orgSecret = tok && canShare() ? await sealToken(tok, newKey) : null;
+      // the server checks the old passkey and stores the new one, so this needs a connection
+      const newHash = hashPass(newKey);
+      try {
+        const r = await saveTournament({ ...t, ...patch, updatedAt: Date.now() }, t.passHash, newHash);
+        if (r.unauthorized) return setErr('The current passkey is no longer valid. Sign in again first.');
+        if (r.stale) return setErr('Someone updated this tournament meanwhile. Close this and try again.');
+      } catch (ex) {
+        return setErr(ex instanceof TypeError ? 'You are offline. Changing the passkey needs an internet connection.' : ex.message);
+      }
+      patch.passHash = newHash;
     }
     onSave(patch, newKey.trim());
   };

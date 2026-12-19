@@ -6,7 +6,6 @@ import {
 import { go } from '../router.js';
 import { useStore } from '../store.jsx';
 import { Header, toast } from '../ui.jsx';
-import GithubCard from './GithubCard.jsx';
 
 export function useFileState() {
   const [s, setS] = useState(getFileState);
@@ -181,8 +180,6 @@ export default function DataBackup() {
             </>
           )}
         </div>
-
-        <GithubCard />
 
         <div className="card stack-s">
           <b>Backup file</b>
