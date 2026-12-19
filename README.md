@@ -2,14 +2,14 @@
 
 A mobile-first React app for running a local cricket tournament: teams, players, matches,
 ball-by-ball scoring, scorecards, points table and player stats.
-No backend and no database: everything is saved in the browser's localStorage.
+Tournaments are stored per tournament in a small Vercel function + Upstash Redis, and cached in each browser.
 
 ## Run
 
 ```
 npm install
 npm run dev      # http://localhost:5173 (also reachable from a phone on the same Wi-Fi)
-npm run build    # static files in dist/ — host anywhere (GitHub Pages, Netlify, a USB stick)
+npm run build    # static files in dist/ — deploy on Vercel (the api/ folder is the shared-data function)
 ```
 
 ## Flow
@@ -71,8 +71,7 @@ function; it keeps each tournament in a free Upstash Redis database that Vercel 
 
 ## Sharing data between devices
 
-Each device keeps its own copy. Share the backup file (or a single tournament via ⋮ → **Export data**) and use
+Tournaments sync automatically through the server. For manual transfer, share the backup file (or a single tournament via ⋮ → **Export data**) and use
 **Import file** on the home screen. The passkey is stored only as a hash, so importing does not grant organizer access.
-=======
-# cric-scorer
-Mobile-first cricket score tracker for local tournaments, built with React. Organizers (passkey-protected) manage teams, players and matches, and score every ball. Players view scorecards, points table and stats read-only. No backend or database: data stays in the browser, with file, snapshot and GitHub JSON backups.
+## About
+Mobile-first cricket score tracker for local tournaments, built with React. Organizers (passkey-protected) manage teams, players and matches, and score every ball. Players view scorecards, points table and stats read-only. Tournaments are shared through a Vercel function with Upstash Redis; each device also keeps a local copy with file and snapshot backups.
